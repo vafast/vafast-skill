@@ -12,7 +12,8 @@ Vafast 是高性能、类型安全的 TypeScript Web 框架。
 1. **类型安全** - 使用 TypeBox schema，类型自动推断
 2. **函数式** - 用函数而非 class
 3. **Go 风格错误处理** - 返回 `{ data, error }`
-4. **模块化** - 职责单一
+4. **HTTP 状态码** - 错误使用正确的 HTTP 状态码
+5. **模块化** - 职责单一
 
 ## 路由定义
 
@@ -124,6 +125,45 @@ defineRoute({
 })
 ```
 
+## 错误处理（最佳实践）
+
+使用 HTTP 状态码 + `{ code, message }` 格式：
+
+```typescript
+import { err } from 'vafast'
+
+// 预定义错误（默认 code 等于 HTTP status）
+throw err.notFound('用户不存在')      // HTTP 404, { code: 404, message: "用户不存在" }
+throw err.unauthorized('请先登录')    // HTTP 401, { code: 401, message: "请先登录" }
+throw err.badRequest('参数错误')       // HTTP 400, { code: 400, message: "参数错误" }
+throw err.forbidden('无权访问')        // HTTP 403, { code: 403, message: "无权访问" }
+
+// 自定义业务错误码
+throw err.notFound('用户不存在', 10001)  // HTTP 404, { code: 10001, message: "用户不存在" }
+throw err.unauthorized('Token 过期', 10002)
+
+// 完全自定义
+throw err('自定义错误', 500, 20001)  // HTTP 500, { code: 20001, message: "自定义错误" }
+```
+
+**错误响应格式：**
+
+```json
+HTTP 404 Not Found
+
+{
+  "code": 10001,
+  "message": "用户不存在"
+}
+```
+
+**为什么用 HTTP 状态码？**
+
+- 监控系统自动识别错误率
+- 浏览器 DevTools 红色标记失败请求
+- CDN 不会缓存错误响应
+- 重试策略可基于状态码决定（503 重试，400 不重试）
+
 ## SSE 流式响应
 
 ```typescript
@@ -181,29 +221,91 @@ serve({ fetch: server.fetch, port: 3000 }, () => {
 
 ## API 客户端（@vafast/api-client）
 
+### 基础用法
+
 ```typescript
-import { eden, InferEden } from '@vafast/api-client'
+import { createClient, eden, InferEden } from '@vafast/api-client'
 
-// 类型推断（monorepo）
+// 1. 创建客户端
+const client = createClient('http://localhost:3000')
+  .headers({ 'Authorization': 'Bearer token' })
+  .timeout(30000)
+
+// 2. 类型推断（monorepo）
 type Api = InferEden<typeof routeDefinitions>
-const api = eden<Api>('http://localhost:3000')
 
-// 调用（Go 风格错误处理）
+// 3. 创建 API 实例
+const api = eden<Api>(client)
+
+// 4. 调用（Go 风格错误处理）
 const { data, error } = await api.users.get({ page: 1 })
 if (error) {
-  console.error(error.message)
+  console.error(`错误 ${error.code}: ${error.message}`)
   return
 }
 console.log(data.users)
 
 // 动态参数
 const { data: user } = await api.users({ id: '123' }).get()
+```
 
-// SSE 流式
-api.chat.stream.subscribe({
-  onMessage: (data) => console.log(data.text),
-  onError: (err) => console.error(err),
+### 中间件
+
+```typescript
+import { createClient, defineMiddleware, retryMiddleware } from '@vafast/api-client'
+
+// 自定义中间件
+const authMiddleware = defineMiddleware('auth', async (ctx, next) => {
+  const token = localStorage.getItem('token')
+  if (token) {
+    ctx.headers.set('Authorization', `Bearer ${token}`)
+  }
+  
+  const response = await next()
+  
+  // Token 过期处理
+  if (response.status === 401) {
+    // 刷新 token...
+  }
+  
+  return response
 })
+
+// 组合中间件
+const client = createClient('http://localhost:3000')
+  .use(authMiddleware)
+  .use(retryMiddleware({ count: 3 }))
+  .timeout(30000)
+```
+
+### 多服务配置
+
+```typescript
+// Auth 服务
+const authClient = createClient(import.meta.env.VITE_AUTH_API_URL)
+  .use(authMiddleware)
+
+// API 服务（需要额外 header）
+const apiClient = createClient(import.meta.env.VITE_API_URL)
+  .use(authMiddleware)
+  .use(dynamicHeaderMiddleware)
+
+// 分别创建 eden 实例
+const authApi = eden<AuthApi>(authClient)
+const api = eden<Api>(apiClient)
+```
+
+### SSE 流式
+
+```typescript
+api.chat.stream.subscribe(
+  { prompt: 'Hello' },
+  {
+    onMessage: (data) => console.log(data.text),
+    onError: (err) => console.error(err),
+    onClose: () => console.log('完成'),
+  }
+)
 ```
 
 ## 禁止事项
@@ -213,6 +315,7 @@ api.chat.stream.subscribe({
 3. ❌ 不手动 JSON.parse/stringify
 4. ❌ 不创建统一类型导出文件
 5. ❌ 不用 try-catch 包裹所有代码
+6. ❌ 不返回 200 + `{ success: false }` 格式错误
 
 ## 详细文档
 

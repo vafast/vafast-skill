@@ -192,15 +192,28 @@ const CreateUserSchema = Type.Object({
 })
 ```
 
-### API 响应
+### 错误响应
 
 ```typescript
-const ApiResponseSchema = <T extends TSchema>(dataSchema: T) => Type.Object({
-  success: Type.Boolean(),
-  data: Type.Optional(dataSchema),
-  error: Type.Optional(Type.Object({
-    code: Type.Number(),
-    message: Type.String(),
-  })),
+// 错误响应格式（由 vafast 框架自动处理）
+// HTTP 状态码表示错误类型，body 包含详细信息
+const ErrorResponseSchema = Type.Object({
+  code: Type.Number(),      // 业务错误码
+  message: Type.String(),   // 错误信息
+})
+
+// 示例：HTTP 404 Not Found
+// { code: 10001, message: "用户不存在" }
+```
+
+### 分页响应
+
+```typescript
+// 分页响应（成功时 HTTP 200）
+const PaginatedResponseSchema = <T extends TSchema>(itemSchema: T) => Type.Object({
+  items: Type.Array(itemSchema),
+  total: Type.Number(),
+  page: Type.Number(),
+  limit: Type.Number(),
 })
 ```

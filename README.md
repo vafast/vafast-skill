@@ -45,8 +45,8 @@ codex skill install vafast-skill/vafast.skill
 - ✅ **Schema 验证** - TypeBox 类型定义
 - ✅ **中间件** - `defineMiddleware` 类型安全模式
 - ✅ **SSE** - `createSSEHandler` 流式响应
-- ✅ **错误处理** - Go 风格 `{ data, error }`
-- ✅ **API 客户端** - `@vafast/api-client` 使用
+- ✅ **错误处理** - `err()` 工具函数 + HTTP 状态码 + `{ code, message }` 格式
+- ✅ **API 客户端** - `@vafast/api-client` 中间件架构
 
 ## 文件说明
 
@@ -86,6 +86,27 @@ const routes = defineRoutes([
 ])
 ```
 
+### 错误处理（最佳实践）
+
+```typescript
+import { err } from 'vafast'
+
+defineRoute({
+  method: 'GET',
+  path: '/users/:id',
+  handler: ({ params }) => {
+    const user = db.findUser(params.id)
+    if (!user) {
+      throw err.notFound('用户不存在')  // HTTP 404, { code: 404, message: "用户不存在" }
+    }
+    if (!user.active) {
+      throw err.forbidden('账号已禁用', 10001)  // HTTP 403, { code: 10001, message: "账号已禁用" }
+    }
+    return user
+  }
+})
+```
+
 ### 中间件
 
 ```typescript
@@ -111,6 +132,29 @@ defineRoute({
     yield { event: 'end', data: {} }
   })
 })
+```
+
+### API 客户端
+
+```typescript
+import { createClient, eden, InferEden } from '@vafast/api-client'
+
+// 创建客户端
+const client = createClient('http://localhost:3000')
+  .headers({ 'Authorization': 'Bearer token' })
+  .timeout(30000)
+
+// 类型推断
+type Api = InferEden<typeof routes>
+const api = eden<Api>(client)
+
+// Go 风格错误处理
+const { data, error } = await api.users.get({ page: 1 })
+if (error) {
+  console.error(`错误 ${error.code}: ${error.message}`)
+  return
+}
+console.log(data.users)
 ```
 
 ## 相关链接
