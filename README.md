@@ -44,7 +44,7 @@ codex skill install vafast-skill/vafast.skill
 - ✅ **路由定义** - `defineRoute` + `defineRoutes` 模式
 - ✅ **Schema 验证** - TypeBox 类型定义
 - ✅ **中间件** - `defineMiddleware` 类型安全模式
-- ✅ **SSE** - `createSSEHandler` 流式响应
+- ✅ **SSE** - `sse: true` + `async function*` 流式响应
 - ✅ **错误处理** - `err()` 工具函数 + HTTP 状态码 + `{ code, message }` 格式
 - ✅ **API 客户端** - `@vafast/api-client` 中间件架构
 
@@ -121,16 +121,17 @@ const authMiddleware = defineMiddleware<{ user: User }>(async (req, next) => {
 ### SSE 流式
 
 ```typescript
-import { createSSEHandler } from 'vafast'
+import { defineRoute, sse } from 'vafast'
 
 defineRoute({
   method: 'GET',
   path: '/stream',
-  handler: createSSEHandler(async function* (ctx) {
-    yield { event: 'start', data: {} }
-    yield { data: { text: 'chunk' } }
-    yield { event: 'end', data: {} }
-  })
+  sse: true,
+  handler: async function* () {
+    yield { status: 'start' }
+    yield { text: 'chunk' }
+    yield sse({ event: 'end' }, { done: true })
+  },
 })
 ```
 
