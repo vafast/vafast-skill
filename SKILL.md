@@ -162,7 +162,34 @@ HTTP 404 Not Found
 - 监控系统自动识别错误率
 - 浏览器 DevTools 红色标记失败请求
 - CDN 不会缓存错误响应
-- 重试策略可基于状态码决定（503 重试，400 不重试）
+- 重试策略可基于状态码决定（503 重试，422 不重试）
+
+### Schema 校验失败（422）
+
+`defineRoute` 的 `schema` 校验失败时**自动返回 HTTP 422**，无需手写中间件：
+
+```json
+HTTP 422 Unprocessable Entity
+
+{
+  "code": 422,
+  "message": "请求参数校验失败",
+  "details": [
+    {
+      "location": "body",
+      "path": "/email",
+      "field": "email",
+      "message": "Expected string to match 'email' format",
+      "value": "invalid"
+    }
+  ]
+}
+```
+
+- `details[].path`：JSON Pointer（`/receiver/name`、`/orderIds/0`）
+- `details[].field`：表单字段路径（`receiver.name`、`orderIds.0`）
+- `details[].message`：TypeBox 原始英文，服务端不做翻译
+- 业务错误 `{ code, message }` **不含** `details`
 
 ## SSE 流式响应
 
@@ -245,6 +272,14 @@ if (error) {
   return
 }
 console.log(data.users)
+
+// Schema 校验失败（422）— 映射到表单
+import { isValidationError, mapDetailsToFormFields } from '@vafast/api-client'
+
+const { error: formError } = await api.users.post({ email: 'bad' })
+if (formError && isValidationError(formError)) {
+  formRef.setFields(mapDetailsToFormFields(formError.details))
+}
 
 // 动态参数
 const { data: user } = await api.users({ id: '123' }).get()

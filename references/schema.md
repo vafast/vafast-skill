@@ -195,15 +195,33 @@ const CreateUserSchema = Type.Object({
 ### 错误响应
 
 ```typescript
-// 错误响应格式（由 vafast 框架自动处理）
-// HTTP 状态码表示错误类型，body 包含详细信息
+// 业务错误（handler 中 throw err.xxx()）
+// HTTP 状态码表示错误类型，body 为 { code, message }
 const ErrorResponseSchema = Type.Object({
-  code: Type.Number(),      // 业务错误码
-  message: Type.String(),   // 错误信息
+  code: Type.Number(),
+  message: Type.String(),
 })
+// 示例 HTTP 404: { "code": 10001, "message": "用户不存在" }
 
-// 示例：HTTP 404 Not Found
-// { code: 10001, message: "用户不存在" }
+// Schema 校验失败（defineRoute.schema 自动校验）
+// HTTP 422，body 含 details[]
+const ValidationErrorResponseSchema = Type.Object({
+  code: Type.Literal(422),
+  message: Type.String(),
+  details: Type.Array(Type.Object({
+    location: Type.Union([
+      Type.Literal('body'),
+      Type.Literal('query'),
+      Type.Literal('params'),
+      Type.Literal('headers'),
+      Type.Literal('cookies'),
+    ]),
+    path: Type.String(),    // JSON Pointer，如 /email、/receiver/name
+    field: Type.String(),   // 表单路径，如 email、receiver.name
+    message: Type.String(), // TypeBox 原始英文
+    value: Type.Optional(Type.Unknown()),
+  })),
+})
 ```
 
 ### 分页响应
